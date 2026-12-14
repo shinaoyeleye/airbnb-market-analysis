@@ -1,0 +1,43 @@
+// Calculated table (Modeling > New table), then mark as date table and relate to fact_reviews[date]
+DimDate = ADDCOLUMNS ( CALENDAR ( DATE(2008,1,1), DATE(2021,12,31) ), "Year", YEAR([Date]),
+    "MonthStart", DATE ( YEAR([Date]), MONTH([Date]), 1 ) )
+
+// Calculated columns on fact_listings
+Review Count = COUNTROWS ( RELATEDTABLE ( fact_reviews ) ) + 0
+Review Band = SWITCH ( TRUE(), fact_listings[Review Count] = 0, "0", fact_listings[Review Count] <= 5, "1-5",
+    fact_listings[Review Count] <= 20, "6-20", fact_listings[Review Count] <= 50, "21-50", "51+" )
+Review Band Order = SWITCH ( TRUE(), fact_listings[Review Count] = 0, 0, fact_listings[Review Count] <= 5, 1,
+    fact_listings[Review Count] <= 20, 2, fact_listings[Review Count] <= 50, 3, 4 )
+
+// Measures
+Total Listings = COUNTROWS ( fact_listings )
+Cities = DISTINCTCOUNT ( fact_listings[city] )
+Listing Share % = DIVIDE ( [Total Listings], CALCULATE ( [Total Listings], ALLSELECTED () ) )
+
+// Price measures stay blank unless exactly one city is in context (local currencies)
+Median Price = IF ( HASONEVALUE ( dim_city[city] ),
+    CALCULATE ( MEDIAN ( fact_listings[price] ), KEEPFILTERS ( fact_listings[price_valid] = 1 ) ) )
+P25 Price = IF ( HASONEVALUE ( dim_city[city] ),
+    CALCULATE ( PERCENTILE.INC ( fact_listings[price], 0.25 ), KEEPFILTERS ( fact_listings[price_valid] = 1 ) ) )
+P75 Price = IF ( HASONEVALUE ( dim_city[city] ),
+    CALCULATE ( PERCENTILE.INC ( fact_listings[price], 0.75 ), KEEPFILTERS ( fact_listings[price_valid] = 1 ) ) )
+Currency = SELECTEDVALUE ( dim_city[currency], "Select one city" )
+
+// Host measures: passing fact_listings as a filter gives one row per host in the current selection
+Hosts = DISTINCTCOUNT ( fact_listings[host_id] )
+Listings per Host = DIVIDE ( [Total Listings], [Hosts] )
+Avg Response Rate = CALCULATE ( AVERAGE ( dim_host[host_response_rate] ), fact_listings )
+Avg Acceptance Rate = CALCULATE ( AVERAGE ( dim_host[host_acceptance_rate] ), fact_listings )
+Response Coverage % = DIVIDE ( CALCULATE ( COUNT ( dim_host[host_response_rate] ), fact_listings ), [Hosts] )
+Acceptance Coverage % = DIVIDE ( CALCULATE ( COUNT ( dim_host[host_acceptance_rate] ), fact_listings ), [Hosts] )
+Superhost % = DIVIDE ( CALCULATE ( COUNTROWS ( dim_host ), fact_listings, KEEPFILTERS ( dim_host[host_is_superhost] = "t" ) ),
+    CALCULATE ( COUNTROWS ( dim_host ), fact_listings, KEEPFILTERS ( dim_host[host_is_superhost] IN { "t", "f" } ) ) )
+Multi-listing Share % =
+    VAR PerHost = ADDCOLUMNS ( SUMMARIZE ( fact_listings, fact_listings[city], fact_listings[host_id] ), "@n", CALCULATE ( COUNTROWS ( fact_listings ) ) )
+    RETURN DIVIDE ( SUMX ( FILTER ( PerHost, [@n] > 1 ), [@n] ), SUMX ( PerHost, [@n] ) )
+
+Total Reviews = COUNTROWS ( fact_reviews )
+Listings with Reviews = DISTINCTCOUNT ( fact_reviews[listing_id] )
+Avg Rating = AVERAGE ( fact_listings[review_scores_rating] )
+Rated Listings = COUNT ( fact_listings[review_scores_rating] )
+Unrated % = DIVIDE ( [Total Listings] - [Rated Listings], [Total Listings] )
